@@ -746,7 +746,14 @@ def _make_video_mm_kwargs(
 # ---------------------------------------------------------------------------
 
 
+@pytest.fixture(scope="class")
+def capture_stream():
+    with torch.Stream(device=torch.device(current_platform.device_type, 0)):
+        yield
+
+
 @pytest.mark.skipif(not HAS_DEVICE_GRAPH, reason="Requires CUDA, ROCm or XPU graph")
+@pytest.mark.usefixtures("capture_stream")
 class TestEncoderCudaGraphCaptureReplay:
     def setup_method(self):
         self.device = torch.device(current_platform.device_type, 0)
@@ -1536,6 +1543,7 @@ class MockDeepseekVL2Model(torch.nn.Module, SupportsEncoderCudaGraph):
 @pytest.mark.skipif(
     not current_platform.is_cuda_alike(), reason="Requires CUDA or ROCm graph"
 )
+@pytest.mark.usefixtures("capture_stream")
 class TestDeepseekVL2CudaGraph:
     """CUDA graph tests for the batched-tile encoder pattern (DeepSeek-VL2)."""
 
@@ -1617,6 +1625,7 @@ _VIDEO_MAX_FRAMES = 8  # 2 frames per item at max_batch_size=4
 
 
 @pytest.mark.skipif(not HAS_DEVICE_GRAPH, reason="Requires CUDA, ROCm or XPU graph")
+@pytest.mark.usefixtures("capture_stream")
 class TestEncoderCudaGraphVideoReplay:
     def setup_method(self):
         self.device = torch.device(current_platform.device_type, 0)
@@ -1915,6 +1924,7 @@ class TestFlashInferCuSeqlensPadding:
         from vllm.model_executor.models.qwen3_vl import (
             Qwen3VLForConditionalGeneration,
         )
+        from vllm.models.kimi_k3.nvidia.model import KimiK3ForConditionalGeneration
         from vllm.v1.attention.backends.registry import AttentionBackendEnum
 
         backend = (
@@ -1922,13 +1932,17 @@ class TestFlashInferCuSeqlensPadding:
             if flashinfer
             else AttentionBackendEnum.FLASH_ATTN
         )
-        if model == "kimi_k25":
-            cls = KimiK25ForConditionalGeneration
+        if model.startswith("kimi"):
+            cls = {
+                "kimi_k25": KimiK25ForConditionalGeneration,
+                "kimi_k3": KimiK3ForConditionalGeneration,
+            }[model]
             attn = SimpleNamespace(attn_backend=backend)
             encoder = SimpleNamespace(blocks=[SimpleNamespace(attn=attn)])
             stub = SimpleNamespace(
                 vision_tower=SimpleNamespace(encoder=encoder),
                 config=SimpleNamespace(text_config=SimpleNamespace(hidden_size=8)),
+                hidden_size=8,
             )
         else:
             cls = {
@@ -1960,7 +1974,7 @@ class TestFlashInferCuSeqlensPadding:
         [
             *(
                 (m, fi)
-                for m in ("qwen3_vl", "glm4v", "kimi_k25")
+                for m in ("qwen3_vl", "glm4v", "kimi_k25", "kimi_k3")
                 for fi in (True, False)
             ),
             ("qwen2_vl", False),  # no FlashInfer ViT path
@@ -2062,6 +2076,7 @@ class TestDefaultBudgetTable:
 
 
 @pytest.mark.skipif(not HAS_DEVICE_GRAPH, reason="Requires CUDA, ROCm or XPU graph")
+@pytest.mark.usefixtures("capture_stream")
 class TestSharedCaptureBuffers:
     """All budgets capture into prefix views of one max-size buffer set."""
 
@@ -2187,6 +2202,7 @@ class VarShapeMockViTModel(SimpleMockViTModel):
 
 
 @pytest.mark.skipif(not HAS_DEVICE_GRAPH, reason="Requires CUDA, ROCm or XPU graph")
+@pytest.mark.usefixtures("capture_stream")
 class TestSharedBufferFallback:
     """Non-prefix-compatible buffers keep their own per-budget allocation."""
 
@@ -2422,6 +2438,7 @@ class TestQwen3OmniAudioEncoderCudaGraphMixin:
 
 
 @pytest.mark.skipif(not current_platform.is_cuda(), reason="Requires CUDA graphs")
+@pytest.mark.usefixtures("capture_stream")
 class TestQwen3OmniAudioEncoderCudaGraphReplay:
     """Graph replay matches the eager audio tower on the same inputs."""
 
@@ -2621,6 +2638,7 @@ class TestQwen2AudioEncoderCudaGraph:
 
 
 @pytest.mark.skipif(not current_platform.is_cuda(), reason="Requires CUDA graphs")
+@pytest.mark.usefixtures("capture_stream")
 class TestQwen2AudioEncoderCudaGraphReplay:
     """Graph replay matches the eager Qwen2-Audio tower on the same inputs."""
 
@@ -2811,6 +2829,7 @@ class TestNemotronParseEncoderCudaGraph:
 
 @pytest.mark.skipif(not current_platform.is_cuda(), reason="Requires CUDA graphs")
 @pytest.mark.parametrize("mm_device_do_normalize", [False, True])
+@pytest.mark.usefixtures("capture_stream")
 class TestNemotronParseEncoderCudaGraphReplay:
     """Graph replay matches the eager Nemotron-Parse encoder on bf16 and uint8."""
 

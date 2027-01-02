@@ -24,6 +24,7 @@ from .interface import DeviceCapability, Platform, PlatformEnum, in_wsl
 if TYPE_CHECKING:
     from vllm.config import VllmConfig
     from vllm.config.kernel import IrOpPriorityConfig
+    from vllm.device_allocator import MemAllocator
     from vllm.utils.argparse_utils import FlexibleArgumentParser
     from vllm.v1.attention.backend import AttentionBackend
     from vllm.v1.attention.backends.mla.prefill.base import MLAPrefillBackend
@@ -697,6 +698,16 @@ class RocmPlatform(Platform):
         return "vllm.v1.hisparse.backend.ROCmHiSparseBackend"
 
     @classmethod
+    def get_mem_allocator_instance(cls) -> "MemAllocator":
+        from vllm.device_allocator.cumem import CuMemAllocator
+
+        return CuMemAllocator.get_instance()
+
+    @classmethod
+    def get_vmm_driver_cls(cls) -> str | None:
+        return "vllm.utils.vmm_driver.HipVmmDriver"
+
+    @classmethod
     def is_pin_memory_available(cls) -> bool:
         if in_wsl():
             version = _get_wsl_kernel_version()
@@ -1307,7 +1318,7 @@ class RocmPlatform(Platform):
     def prepare_ubatch_streams(
         cls,
         device: torch.device,
-        streams: tuple[torch.cuda.Stream, ...],
+        streams: tuple[torch.Stream, ...],
         num_threads: int,
     ) -> None:
         """Fill torch's hipBLASLt handle pool for the microbatch threads.
